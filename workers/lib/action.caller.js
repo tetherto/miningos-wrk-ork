@@ -265,6 +265,11 @@ class ActionCaller {
         }
         requiredPerms.add(perm)
       }
+      for (const perm of resolver.requiredReadPerms || []) {
+        if (!hasReadPermission(permissions, perm)) {
+          throw new Error('ERR_PERMISSION_DENIED')
+        }
+      }
       await this._resolveActionConfig(action, params[0])
     }
 

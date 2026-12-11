@@ -598,7 +598,7 @@ const testActionConfigResolvers = {
   setupPools: {
     configIdParam: 'poolConfigId',
     configType: 'pool',
-    requiredPerms: ['pool_config']
+    requiredReadPerms: ['pool_config']
   }
 }
 
@@ -948,13 +948,30 @@ test('ActionCaller getWriteCalls config-backed actions', async (t) => {
   const approved = { 'pool:config-123': { id: 'config-123', status: 'approved', poolUrls: [] } }
   const attackerConfig = { poolUrls: [{ url: 'stratum://evil.example.com:3333', workerName: 'w', workerPassword: 'p' }] }
 
-  t.test('rejects setupPools from a caller without pool_config write', async (t) => {
+  t.test('rejects setupPools from a caller without pool_config read', async (t) => {
     const caller = callerFor(approved)
     await t.exception(
       caller.getWriteCalls({}, 'setupPools', [{ poolConfigId: 'config-123' }], ['miner:rw', 'actions:rw']),
       /ERR_PERMISSION_DENIED/
     )
     t.is(caller._net.jRequestCalls.length, 0, 'no rack is asked for write calls')
+  })
+
+  t.test('accepts setupPools from a caller with pool_config read only', async (t) => {
+    const r = await callerFor(approved).getWriteCalls({}, 'setupPools', [{ poolConfigId: 'config-123' }], ['miner:rw', 'pool_config:r'])
+    t.ok(r.targets.r1, 'rack target collected')
+    t.alike(r.requiredPerms, ['miner'], 'voters only need the thing write permission')
+  })
+
+  t.test('still enforces write perms declared on a resolver', async (t) => {
+    const caller = callerFor(approved)
+    caller._actionConfigResolvers = { setupPools: { configIdParam: 'poolConfigId', configType: 'pool', requiredPerms: ['pool_config'] } }
+    await t.exception(
+      caller.getWriteCalls({}, 'setupPools', [{ poolConfigId: 'config-123' }], ['miner:rw', 'pool_config:r']),
+      /ERR_PERMISSION_DENIED/
+    )
+    const r = await caller.getWriteCalls({}, 'setupPools', [{ poolConfigId: 'config-123' }], ['miner:rw', 'pool_config:rw'])
+    t.alike(r.requiredPerms.sort(), ['miner', 'pool_config'], 'voters need pool_config too')
   })
 
   t.test('rejects setupPools with an inline config at submission', async (t) => {
@@ -982,7 +999,7 @@ test('ActionCaller getWriteCalls config-backed actions', async (t) => {
   t.test('accepts setupPools with an approved config id and both permissions', async (t) => {
     const r = await callerFor(approved).getWriteCalls({}, 'setupPools', [{ poolConfigId: 'config-123' }], ['miner:rw', 'pool_config:rw'])
     t.ok(r.targets.r1, 'rack target collected')
-    t.alike(r.requiredPerms.sort(), ['miner', 'pool_config'], 'voters need pool_config too')
+    t.alike(r.requiredPerms, ['miner'], 'pool_config is not demanded from voters')
   })
 
   t.test('still requires the thing write permission', async (t) => {
