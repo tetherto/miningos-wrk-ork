@@ -1521,7 +1521,11 @@ class WrkProcAggr extends TetherWrkBase {
         await this.configsDb.ready()
 
         const orkActionsConfig = this.conf.ork.orkActions || {}
-        // Merge default action config resolvers with any custom ones from config
+        // Merge default action config resolvers with any custom ones from config.
+        // The merge is per action, not per field: a conf.ork.actionConfigResolvers entry for
+        // an action (e.g. setupPools) replaces the default entry whole, including its
+        // requiredPerms / requiredReadPerms. An override must restate the permission fields
+        // it wants, or it drops the default permission checks for that action.
         const actionConfigResolvers = {
           ...DEFAULT_ACTION_CONFIG_RESOLVERS,
           ...(this.conf.ork.actionConfigResolvers || {})

@@ -132,20 +132,29 @@ const CONFIG_TYPES = {
  * Default action config resolvers - maps actions to their config resolution rules
  * The full config object is passed to the device worker which handles transformation
  *
+ * conf.ork.actionConfigResolvers can override these per action: an override replaces the
+ * whole entry for that action (see the merge in aggr.proc.ork.wrk.js), so it must restate
+ * requiredPerms / requiredReadPerms itself.
+ *
  * Structure:
  * {
  *   [actionName]: {
  *     configIdParam: string,  // Param field containing the config ID
  *     configType: string,     // Config type prefix in DB (e.g., 'pool' -> 'pool:configId')
- *     requiredPerms: string[] // Write perms the submitter needs on top of the thing type
+ *     requiredPerms: string[],    // Write perms the submitter and voters need on top of the thing type
+ *     requiredReadPerms: string[] // Perms the submitter needs at read or write level on top of the thing type
  *   }
  * }
  */
 const DEFAULT_ACTION_CONFIG_RESOLVERS = {
+  // setupPools runs on the miners, so the miner write permission (the thing type) is
+  // what authorizes the change, for the submitter and for voters alike. pool_config is
+  // only read, to look up the approved config behind poolConfigId at submission,
+  // so the submitter needs pool_config read and voters need nothing on pool_config.
   setupPools: {
     configIdParam: 'poolConfigId',
     configType: 'pool',
-    requiredPerms: ['pool_config']
+    requiredReadPerms: ['pool_config']
   }
 }
 
