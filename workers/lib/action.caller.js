@@ -21,7 +21,8 @@ class ActionCaller {
    * {
    *   setupPools: {
    *     configIdParam: 'poolConfigId',  // Param field containing config ID
-   *     configType: 'pool'              // Config type prefix in DB (e.g., 'pool:id')
+   *     configType: 'pool',             // Config type prefix in DB (e.g., 'pool:id')
+   *     requiredReadPerms: ['pool_config'] // Perms the submitter needs at read (or write) level to use the config
    *   }
    * }
    * The full config object is passed to the action. The device worker handles the transformation.
@@ -254,9 +255,13 @@ class ActionCaller {
 
     const requiredPerms = new Set()
 
-    // Config-backed actions (e.g. setupPools) exercise the config's permission class,
-    // not just the thing type, and must reference an approved config. Reject at
-    // submission so an unauthorized or unresolvable request never becomes an action.
+    // Config-backed actions (e.g. setupPools) must reference an approved config, and the
+    // submitter may need extra permissions on the config's class. Reject at submission so
+    // an unauthorized or unresolvable request never becomes an action.
+    // setupPools executes on the miners, so the miner write permission checked per rack
+    // below is what authorizes it (and is what voters need). pool_config read is needed
+    // only to read the config behind poolConfigId in order to submit setupPools for it;
+    // it is not added to requiredPerms, so voters are not asked for it.
     const resolver = this._actionConfigResolvers[action]
     if (resolver) {
       for (const perm of resolver.requiredPerms || []) {
@@ -265,6 +270,13 @@ class ActionCaller {
         }
         requiredPerms.add(perm)
       }
+      // Access to read the config: checked for the submitter, not passed on to voters.
+      // Write also satisfies it, so a role granted write without read is not locked out.
+      for (const perm of resolver.requiredReadPerms || []) {
+        if (!hasReadPermission(permissions, perm) && !hasWritePermission(permissions, perm)) {
+          throw new Error('ERR_PERMISSION_DENIED')
+        }
+      }
       await this._resolveActionConfig(action, params[0])
     }
 
@@ -272,7 +284,8 @@ class ActionCaller {
     const stream = this._racks.createReadStream()
     const limit = 5
     // Read-only actions only stream data back off the thing, so the caller needs its
-    // read level; everything else is a mutation and needs write.
+    // read level; everything else is a mutation and needs write. For setupPools this is
+    // the miner write permission, since the pools are set up on the miners themselves.
     const hasActionPermission = this.readOnlyActions.has(action)
       ? hasReadPermission
       : hasWritePermission
